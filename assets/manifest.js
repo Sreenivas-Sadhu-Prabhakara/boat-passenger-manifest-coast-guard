@@ -20,7 +20,31 @@
  *   (our starting figure, which we could not source), and every one of them is
  *   meant to be overridden by the operator from the vessel's own papers.
  *
- * SOURCES USED (named, so you can check them)
+ * SOURCES USED (named, so you can check them; read 22 December 2026)
+ *   MC-180      MARINA Memorandum Circular No. 180 (published 9 November 2002):
+ *               the passenger-manifest rules for every Philippine-registered
+ *               passenger ship in domestic trade, whatever its size. Crew are
+ *               not passengers; a child under one year is not counted but is
+ *               named beside the accompanying adult.
+ *               https://marina.gov.ph/wp-content/uploads/2018/07/mc180.pdf
+ *   ADV-2026-16 MARINA Advisory No. 2026-16 (25 March 2026) still enforces
+ *               MC 180: no ticket no boarding, the manifest goes to the Coast
+ *               Guard in the MC 180 form, an electronic manifest is accepted if
+ *               it has the prescribed form and content, and no departure without
+ *               a complete and verified manifest.
+ *               https://marina.gov.ph/wp-content/uploads/2026/04/MARINA-Advisory-No.2026-16.pdf
+ *   DS-2025-03  MARINA Memorandum Circular No. DS 2025-03 (published 20
+ *               September 2025, in force 15 days after publication and filing
+ *               with ONAR, so about 5 October 2025; the ONAR date is blank on
+ *               the copy read). Motorised WOODEN-HULLED boats used for tourism
+ *               or recreation, bancas included: the boat captain signs a
+ *               Voyage Manifest naming the CREW and the guests and giving the
+ *               tourist area(s), handed to the Coast Guard before departure (or
+ *               another authorised agency where there is none). One WHRB Safety
+ *               Certificate replaces the Certificate of Compliance and the
+ *               Passenger Ship Safety Certificate; certificates valid at the
+ *               changeover stay valid until they expire.
+ *               https://marina.gov.ph/wp-content/uploads/2025/10/MC-No.-DS-2025-03.pdf
  *   DO-2000-25  DOTC Department Order No. 2000-25, 18 April 2000, "Guidelines
  *               for Checking Unauthorized Persons on Board Domestic Vessels".
  *               Applies to Philippine-registered passenger vessels in the
@@ -36,8 +60,11 @@
  *                 VI.A.12 overcrowding beyond the authorized passenger capacity
  *                        is penalised, the fine reckoned as total excess
  *                        passengers x 200% x passage rate for the entire voyage
- *               It is a 2000 order and may since have been amended, superseded
- *               or replaced for your route. Check before you rely on it.
+ *               It is a 2000 order. No repeal was found, but its III.A
+ *               wording (crew inside the passenger capacity) is not how MC 180
+ *               and DS 2025-03 count, so the current rules (RULES_CURRENT) do
+ *               not add crew to the passenger count. Voyages saved before that
+ *               change carry no rules version and keep the old reckoning.
  *
  * WHAT WE COULD NOT SOURCE, AND THEREFORE DO NOT ASSERT
  *   - The authorised passenger capacity of any vessel. There is no default and
@@ -63,10 +90,13 @@
     marina: "Maritime Industry Authority (MARINA)",
     manifestOrder: "DOTC Department Order No. 2000-25 (18 April 2000)",
     manifestOrderTitle: "Guidelines for Checking Unauthorized Persons on Board Domestic Vessels",
+    manifestRule: "MARINA Memorandum Circular No. 180 (2002), enforced by MARINA Advisory No. 2026-16 (25 March 2026)",
+    whrbRule: "MARINA Memorandum Circular No. DS 2025-03 (published 20 September 2025)",
     capacitySources: [
+      "WHRB Safety Certificate (wooden-hulled tourism boats under MC DS 2025-03; it shows passengers, crew and total on separate lines)",
       "Certificate of Number (small vessels; the figure is often painted on the hull)",
-      "Certificate of Compliance carried aboard a motorbanca",
-      "Passenger Ship Safety Certificate (certificated passenger ships)"
+      "Certificate of Compliance carried aboard a motorbanca (replaced by the WHRB Safety Certificate for wooden-hulled tourism boats; valid until it expires)",
+      "Passenger Ship Safety Certificate (certificated passenger ships; for wooden-hulled tourism boats replaced by the WHRB Safety Certificate, valid until it expires)"
     ],
     transmits: "nothing"
   };
@@ -80,8 +110,23 @@
      guessed capacity is the exact mistake this tool exists to prevent. */
   var AUTHORISED_CAPACITY_DEFAULT = null;
 
-  /* DO-2000-25 III.A — the authorised capacity is reckoned to include crew. */
-  var CREW_COUNTS_AGAINST_CAPACITY = true;
+  /* Which reckoning a voyage is checked under. A voyage saved before crew
+     names existed has no rules field and is version 1; every new voyage is
+     RULES_CURRENT. A saved voyage keeps the rules it was made under. */
+  var RULES_CURRENT = 2;
+  function rulesOf(v) { return v && Number(v.rules) >= RULES_CURRENT ? RULES_CURRENT : 1; }
+
+  /* MC-180 and DS-2025-03: crew are not passengers, so the passenger count is
+     compared with the authorised number of PASSENGERS, and everyone aboard with
+     the authorised total of PERSONS where the certificate states one. */
+  var CREW_COUNTS_AGAINST_CAPACITY = false;
+  /* Version 1 (DO-2000-25 III.A wording): crew added to passengers. Kept only
+     so that a voyage saved under it reopens with the result it was saved with. */
+  var CREW_COUNTS_AGAINST_CAPACITY_V1 = true;
+
+  /* DS-2025-03: the Voyage Manifest names the crew. Required of a voyage
+     departing on or after this day (approximate, see SOURCES). */
+  var CREW_NAMES_FROM = "2025-10-05T00:00";
 
   /* DO-2000-25 IV.B — the particulars the order names for the manifest. */
   var PARTICULARS_SOURCED = ["name", "age", "sex"];
@@ -146,9 +191,12 @@
     { key: "AUTHORISED_CAPACITY_DEFAULT", value: "none — required input",
       label: "no default", source: "deliberately absent",
       note: "The authorised passenger capacity is read off the vessel's own certificate and typed in. This tool ships no table of capacities and will not issue a manifest until the figure is entered." },
-    { key: "CREW_COUNTS_AGAINST_CAPACITY", value: "yes",
-      label: "sourced", source: AUTHORITY.manifestOrder + " III.A",
-      note: "Persons allowed on board are \"limited only to the authorized passenger carrying capacity of the vessel including the ship's crew\", so crew are added to passengers before the comparison." },
+    { key: "CREW_COUNTS_AGAINST_CAPACITY", value: "no",
+      label: "sourced", source: AUTHORITY.manifestRule + "; " + AUTHORITY.whrbRule,
+      note: "Crew are not passengers. The passengers are compared with the authorised number of passengers, and everyone aboard (passengers and crew) with the authorised total of persons if you enter it. Voyages saved before 29 December 2026 counted crew against the passenger number, following the wording of " + AUTHORITY.manifestOrder + " III.A; they reopen with that reckoning, marked." },
+    { key: "CREW_NAMES_FROM", value: "departures from " + CREW_NAMES_FROM.slice(0, 10),
+      label: "sourced, date approximate", source: AUTHORITY.whrbRule,
+      note: "The Voyage Manifest of a wooden-hulled tourism boat names the crew and the guests and gives the tourist area(s), signed by the boat captain and handed to the Coast Guard before departure. Not submitting it is fined PHP 500 below 5 GT, 1,000 for 5 to 15 GT, 2,000 for 15.01 to 35 GT and 3,000 above 35 GT. In force 15 days after publication (20 September 2025) and filing with ONAR, whose date is blank on the copy read. The tool asks for crew names on every new voyage: after an incident, searchers look for the crew too." },
     { key: "PARTICULARS_SOURCED", value: PARTICULARS_SOURCED.join(", "),
       label: "sourced", source: AUTHORITY.manifestOrder + " IV.B",
       note: "The order names a manifest \"indicating the name, age and gender of passengers listed\". Those three are the only particulars we can point at a document for." },
@@ -157,7 +205,7 @@
       note: "Nationality, address and contact are what operators are commonly asked for after an incident. We could not source them as requirements. Switch any of them off, or switch address on, to match what your boarding officer asks for." },
     { key: "CHILD_RULE_DEFAULT", value: CHILD_RULE_DEFAULT,
       label: "indicative", source: "set by the operator",
-      note: "Starts at counting every person aboard as one person. If your authority allows a different reckoning for children, set it yourself — this tool does not know your authority's rule and will not assume a concession." },
+      note: "Starts at counting every person aboard as one person. If your authority allows a different reckoning for children, set it yourself — this tool does not know your authority's rule and will not assume a concession. MARINA MC 180 does not count a child under one year, who is named beside the accompanying adult; to apply that, choose \"not counted\" with the age set to 1." },
     { key: "CHILD_AGE_THRESHOLD_DEFAULT", value: CHILD_AGE_THRESHOLD_DEFAULT + " years",
       label: "indicative", source: "not sourced",
       note: "A starting figure only. \"Under\" is strict: a passenger whose age equals the threshold is counted as an adult." },
@@ -169,7 +217,7 @@
       note: "Checked only if you enter how many vests are aboard. Child-size vests and spares are required on top of this in most rules we saw, and we could not source the schedule, so we do not check it." },
     { key: "SUBMISSION_LEAD_MINUTES_DEFAULT", value: SUBMISSION_LEAD_MINUTES_DEFAULT + " minutes",
       label: "sourced, may be stale", source: AUTHORITY.manifestOrder + " IV.B",
-      note: "The manifest with the Master's Oath of Safe Departure goes to the nearest Coast Guard unit at least one hour before scheduled departure. A 2000 order: confirm the current lead time locally." },
+      note: "The 2000 order's rule for passenger vessels in domestic trade: the manifest with the Master's Oath of Safe Departure goes to the nearest Coast Guard unit at least one hour before scheduled departure. No recent confirmation was found: MARINA Advisory No. 2026-16 says only \"in a timely manner\" and MC DS 2025-03 \"prior to departure\". Ask your local Coast Guard station." },
     { key: "OVERLOAD_FINE_MULTIPLIER_DEFAULT", value: OVERLOAD_FINE_MULTIPLIER_DEFAULT + " x passage rate per excess passenger",
       label: "indicative", source: AUTHORITY.manifestOrder + " VI.A.12",
       note: "Shown only to put a figure on an overloaded departure. The penalty schedule in force governs, separate MARINA penalties and suspension of the operator's franchise may apply, and we reproduce no schedule." },
@@ -265,6 +313,13 @@
 
   function plural(n, one, many) { return n === 1 ? one : (many || one + "s"); }
 
+  /* Crew names, one per line; blank lines dropped. */
+  function crewList(v) {
+    var out = [], lines = clean(v) === "" ? [] : String(v).split(/\r\n|\r|\n/);
+    for (var i = 0; i < lines.length; i++) { if (clean(lines[i]) !== "") { out.push(clean(lines[i])); } }
+    return out;
+  }
+
   function issue(severity, code, message, detail) {
     return { severity: severity, code: code, message: message, detail: detail || null };
   }
@@ -354,8 +409,13 @@
     var o = input || {};
     var s = withDefaults(o.settings);
     var counts = countPersons(o.passengers, s);
-    var crew = toCount(o.crewCount);
+    var rules = rulesOf(o);
+    var crewNames = rules === 1 ? [] : crewList(o.crewNames);
+    var crew = rules === 1 ? toCount(o.crewCount) : crewNames.length;
+    var crewIn = rules === 1 ? CREW_COUNTS_AGAINST_CAPACITY_V1 : CREW_COUNTS_AGAINST_CAPACITY;
     var cap = toOptionalInt(o.authorisedCapacity);
+    var total = rules === 1 ? null : toOptionalInt(o.authorisedTotal);
+    if (total !== null && total < 1) { total = null; }
     var issues = [];
 
     if (cap === null || cap < 1) {
@@ -363,20 +423,26 @@
         "Authorised passenger capacity is not set. Enter the figure from the vessel's own certificate — this tool ships no capacity table and will not assume one.",
         { entered: o.authorisedCapacity === undefined ? null : o.authorisedCapacity }));
       return {
-        ok: false, status: "CAPACITY_NOT_SET", capacity: null,
-        crew: crew, counts: counts,
-        countedAgainstCapacity: counts.chargeable + (CREW_COUNTS_AGAINST_CAPACITY ? crew : 0),
+        ok: false, status: "CAPACITY_NOT_SET", capacity: null, total: total, rules: rules,
+        crew: crew, crewNames: crewNames, crewCounted: crewIn, counts: counts,
+        countedAgainstCapacity: counts.chargeable + (crewIn ? crew : 0),
         personsAboard: counts.listed + crew,
         over: null, remaining: null, issues: issues
       };
     }
 
-    var counted = counts.chargeable + (CREW_COUNTS_AGAINST_CAPACITY ? crew : 0);
+    var counted = counts.chargeable + (crewIn ? crew : 0);
     var over = counted - cap;
+    var aboard = counts.listed + crew;
 
     if (crew < 1) {
-      issues.push(warn("NO_CREW",
-        "No crew counted. A vessel under way has at least a master aboard, and crew count against the authorised capacity."));
+      issues.push(warn("NO_CREW", rules === 1
+        ? "No crew counted. A vessel under way has at least a master aboard, and crew count against the authorised capacity."
+        : "No crew named. A vessel under way has at least a master aboard: list every crew member, the master included."));
+    }
+    if (rules !== 1 && total === null) {
+      issues.push(warn("TOTAL_NOT_SET",
+        "Authorised total of persons not entered, so passengers plus crew are not checked against any limit. Enter it if the certificate states one."));
     }
     if (counts.concession > 0) {
       issues.push(warn("CHILD_CONCESSION_IN_USE",
@@ -392,16 +458,33 @@
         ". Take " + over + " " + plural(over, "person", "persons") + " off before departure.",
         { over: over, counted: counted, capacity: cap }));
       return {
-        ok: false, status: "OVER_CAPACITY", capacity: cap, crew: crew, counts: counts,
-        countedAgainstCapacity: counted, personsAboard: counts.listed + crew,
+        ok: false, status: "OVER_CAPACITY", capacity: cap, total: total, rules: rules,
+        crew: crew, crewNames: crewNames, crewCounted: crewIn, counts: counts,
+        countedAgainstCapacity: counted, personsAboard: aboard,
         over: over, remaining: 0, issues: issues
+      };
+    }
+
+    if (total !== null && aboard > total) {
+      var overT = aboard - total;
+      issues.push(block("OVER_TOTAL",
+        "Over the authorised total of persons by " + overT + ": " + aboard + " aboard (" + counts.listed +
+        " " + plural(counts.listed, "passenger", "passengers") + " and " + crew + " crew) against a total of " + total +
+        ". Take " + overT + " " + plural(overT, "person", "persons") + " off before departure.",
+        { over: overT, aboard: aboard, total: total }));
+      return {
+        ok: false, status: "OVER_TOTAL", capacity: cap, total: total, rules: rules,
+        crew: crew, crewNames: crewNames, crewCounted: crewIn, counts: counts,
+        countedAgainstCapacity: counted, personsAboard: aboard,
+        over: 0, overTotal: overT, remaining: cap - counted, issues: issues
       };
     }
 
     return {
       ok: true, status: counted === cap ? "AT_CAPACITY" : "WITHIN_CAPACITY",
-      capacity: cap, crew: crew, counts: counts,
-      countedAgainstCapacity: counted, personsAboard: counts.listed + crew,
+      capacity: cap, total: total, rules: rules,
+      crew: crew, crewNames: crewNames, crewCounted: crewIn, counts: counts,
+      countedAgainstCapacity: counted, personsAboard: aboard,
       over: 0, remaining: cap - counted, issues: issues
     };
   }
@@ -729,8 +812,11 @@
     var s = withDefaults(settings);
 
     var cap = capacityCheck({
+      rules: v.rules,
       authorisedCapacity: v.authorisedCapacity,
+      authorisedTotal: v.authorisedTotal,
       crewCount: v.crewCount,
+      crewNames: v.crewNames,
       passengers: list,
       settings: s
     });
@@ -761,7 +847,16 @@
       depIssues.push(warn("NO_DEPARTURE_POINT", "Departure point is blank."));
     }
     if (clean(v.destination) === "") {
-      depIssues.push(warn("NO_DESTINATION", "Destination is blank. A search starts from where you said you were going."));
+      depIssues.push(warn("NO_DESTINATION", "Destination or tourist area(s) blank. A search starts from where you said you were going."));
+    }
+    var depAt = parseStamp(v.departureAt);
+    if (cap.rules === 1) {
+      depIssues.push(warn("SAVED_UNDER_EARLIER_RULES",
+        "Saved under this tool's earlier reckoning: crew counted against the passenger capacity, crew named only as a number. Kept as saved. Re-check under the current rules to name the crew and count passengers on their own."));
+    } else if (cap.crew < 1 && (depAt === null || depAt >= parseStamp(CREW_NAMES_FROM))) {
+      depIssues.push(block("CREW_NOT_NAMED",
+        "Name the crew, the master included, one per line. The Voyage Manifest of a wooden-hulled tourism boat names the crew (" +
+        AUTHORITY.whrbRule + "), and after an incident searchers look for them too.", null));
     }
     if (clean(v.operator) === "") {
       depIssues.push(warn("NO_OPERATOR", "Operator or boat owner is blank."));
@@ -825,6 +920,10 @@
         chargeable: cap.counts.chargeable,
         concession: cap.counts.concession,
         crew: cap.crew,
+        crewNames: cap.crewNames,
+        crewCounted: cap.crewCounted,
+        total: cap.total,
+        rules: cap.rules,
         personsAboard: cap.personsAboard,
         countedAgainstCapacity: cap.countedAgainstCapacity,
         capacity: cap.capacity,
@@ -854,6 +953,11 @@
     AUTHORITY: AUTHORITY,
     AUTHORISED_CAPACITY_DEFAULT: AUTHORISED_CAPACITY_DEFAULT,
     CREW_COUNTS_AGAINST_CAPACITY: CREW_COUNTS_AGAINST_CAPACITY,
+    CREW_COUNTS_AGAINST_CAPACITY_V1: CREW_COUNTS_AGAINST_CAPACITY_V1,
+    CREW_NAMES_FROM: CREW_NAMES_FROM,
+    RULES_CURRENT: RULES_CURRENT,
+    rulesOf: rulesOf,
+    crewList: crewList,
     PARTICULARS: PARTICULARS,
     PARTICULARS_SOURCED: PARTICULARS_SOURCED,
     REQUIRED_PARTICULARS_DEFAULT: REQUIRED_PARTICULARS_DEFAULT,

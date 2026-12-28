@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; form-action 'self'">
 <title>Boat passenger manifest and capacity check for island-hopping operators · Open MSME</title>
-<meta name="description" content="Build a per-voyage passenger manifest for a banca, ferry or dive boat, check passengers plus crew against the vessel's authorised capacity, refuse an over-capacity departure, print the manifest to hand over, and close the voyage when everyone is counted back.">
+<meta name="description" content="Build a per-voyage passenger manifest for a banca, ferry or dive boat, name the crew, check passengers against the vessel's authorised passenger capacity and everyone aboard against its authorised total, refuse an over-capacity departure, print the manifest to hand over, and close the voyage when everyone is counted back.">
 <meta name="color-scheme" content="light dark">
 <meta property="og:title" content="Boat passenger manifest and capacity check for island-hopping operators">
 <meta property="og:description" content="Per-voyage passenger manifest for small Philippine boat operators: capacity refused when over, head count that must match the list, printable manifest, and an arrival record that closes the voyage.">
@@ -35,7 +35,7 @@
     <div class="wrap">
       <div class="eyebrow">Tourism, hospitality &amp; events · Philippines</div>
       <h1>Boat passenger manifest and capacity check for island-hopping operators</h1>
-      <p class="lede">Lists every person aboard a banca, ferry or dive boat for one voyage, refuses the manifest when passengers plus crew go over the authorised capacity, and closes the trip only when everyone is counted back ashore.</p>
+      <p class="lede">Lists every person aboard a banca, ferry or dive boat for one voyage, names the crew, refuses the manifest when passengers go over the authorised passenger capacity or everyone aboard over the authorised total, and closes the trip only when everyone is counted back ashore.</p>
       <div class="who">
         <span class="pill">Island-hopping, ferry &amp; dive-boat operators</span>
         <span class="pill reg">Coast Guard manifest · MARINA capacity</span>
@@ -48,6 +48,8 @@
 
       <section class="card">
         <h2>Voyage</h2>
+
+        <div class="note" id="rules-v1" hidden>This voyage was saved under the tool's earlier reckoning: crew counted against the passenger capacity, crew recorded only as a number. It is shown as it was saved. <button class="btn ghost" id="rules-upgrade" type="button">Re-check under the current rules</button></div>
 
         <div class="field">
           <label for="operator">Operator or boat owner</label>
@@ -66,16 +68,29 @@
         </div>
 
         <div class="field">
-          <label for="capacity">Authorised passenger capacity <span class="hint">required — read it off the vessel's own certificate, crew included. There is no default.</span></label>
+          <label for="capacity">Authorised passenger capacity <span class="hint" id="capacity-hint">required — the number of passengers the vessel's own certificate allows, crew not included. There is no default.</span></label>
           <div class="inp has-suf">
             <input type="number" id="capacity" min="1" step="1" inputmode="numeric" placeholder="Type the figure">
+            <span class="suf">passengers</span>
+          </div>
+        </div>
+
+        <div class="field" id="total-field">
+          <label for="total">Authorised total persons aboard <span class="hint">passengers and crew together, if the certificate states it (the WHRB Safety Certificate does)</span></label>
+          <div class="inp has-suf">
+            <input type="number" id="total" min="1" step="1" inputmode="numeric" placeholder="Blank = not checked">
             <span class="suf">persons</span>
           </div>
         </div>
 
+        <div class="field" id="crew-names-field">
+          <label for="crewnames">Crew aboard, one name per line <span class="hint">the master included; printed on the manifest</span></label>
+          <textarea id="crewnames" rows="3" spellcheck="false" autocomplete="off" placeholder="One crew member per line"></textarea>
+        </div>
+
         <div class="row2">
-          <div class="field">
-            <label for="crew">Crew aboard <span class="hint">counts against capacity</span></label>
+          <div class="field" id="crew-count-field" hidden>
+            <label for="crew">Crew aboard <span class="hint">as saved: counted against capacity</span></label>
             <div class="inp has-suf">
               <input type="number" id="crew" min="0" step="1" value="2" inputmode="numeric">
               <span class="suf">crew</span>
@@ -96,8 +111,8 @@
             <div class="inp"><input type="text" id="from" autocomplete="off" placeholder="Port, beach or jump-off"></div>
           </div>
           <div class="field">
-            <label for="to">Destination</label>
-            <div class="inp"><input type="text" id="to" autocomplete="off" placeholder="Island, cove or dive site"></div>
+            <label for="to">Destination / tourist area(s)</label>
+            <div class="inp"><input type="text" id="to" autocomplete="off" placeholder="Islands, coves or dive sites visited"></div>
           </div>
         </div>
 
@@ -206,10 +221,11 @@
             <tr class="sub"><td>— children</td><td class="num" id="c-children">0</td></tr>
             <tr><td id="c-chargeable-label">Passengers counted against capacity</td><td class="num" id="c-chargeable">0</td></tr>
             <tr><td>Crew aboard</td><td class="num" id="c-crew">0</td></tr>
-            <tr class="total"><td>Total counted against capacity</td><td class="num" id="c-counted">0</td></tr>
-            <tr><td>Authorised capacity</td><td class="num" id="c-capacity">not set</td></tr>
+            <tr class="total"><td id="c-counted-label">Counted against passenger capacity</td><td class="num" id="c-counted">0</td></tr>
+            <tr><td>Authorised passenger capacity</td><td class="num" id="c-capacity">not set</td></tr>
             <tr><td>Places remaining</td><td class="num" id="c-remaining">—</td></tr>
             <tr class="sub"><td>Persons aboard, crew included</td><td class="num" id="c-aboard">0</td></tr>
+            <tr class="sub"><td>Authorised total persons</td><td class="num" id="c-total">not entered</td></tr>
             <tr class="sub"><td>Life vests: aboard / needed</td><td class="num" id="c-vests">—</td></tr>
             <tr class="sub"><td>Hand the manifest in by</td><td class="num" id="c-submit">—</td></tr>
           </tbody>
@@ -340,19 +356,25 @@
   <div class="wrap">
     <section class="prose">
       <h2>How it works</h2>
-      <p>One voyage, one manifest. You name the vessel, the master, where you are leaving from and going to, and when; then you list every person boarding. The tool adds up the passengers, applies whatever child rule you have set, adds the crew, and compares that total with the authorised passenger capacity you typed in from the vessel's own certificate. In plain words:</p>
-      <p><code>counted = passengers (after your child rule) + crew</code> and the manifest is issued only if <code>counted ≤ authorised capacity</code>.</p>
-      <p>Six things stop a manifest being issued, and they are refusals, not warnings. No passengers listed. An authorised capacity left blank or zero — the figure is never guessed for you. A total counted over the capacity, in which case the tool names how many persons must come off. A head count written on the manifest that does not equal the names listed. The same passenger entered twice. A required particular missing from any row. Printing stays locked until each one is cleared, because an over-capacity banca is the single most common way people die in this trade.</p>
+      <p>One voyage, one manifest. You name the vessel, the master, where you are leaving from and going to, and when; then you list every person boarding. The tool adds up the passengers, applies whatever child rule you have set, and compares that with the authorised passenger capacity you typed in from the vessel's own certificate. Crew are not passengers: they are named on the manifest and counted with the passengers only against the authorised total of persons, if you enter it. In plain words:</p>
+      <p>the manifest is issued only if <code>passengers (after your child rule) ≤ authorised passengers</code> and <code>passengers + crew ≤ authorised total</code>.</p>
+      <p>Several things stop a manifest being issued, and they are refusals, not warnings. No passengers listed. An authorised capacity left blank or zero — the figure is never guessed for you. Passengers over the passenger capacity, or everyone aboard over the authorised total, in which case the tool names how many persons must come off. No crew named. A head count written on the manifest that does not equal the names listed. The same passenger entered twice. A required particular missing from any row. Printing stays locked until each one is cleared, because an over-capacity banca is the single most common way people die in this trade.</p>
       <p>Closing the voyage is a second step. Until you record the arrival time and the head count on arrival, the voyage shows as <b>open</b> and stays open in the log. An arrival earlier than the departure is an error, and a head count on arrival that does not match the number who departed is an error that names how many persons are unaccounted for. That reconciliation is the entire reason a manifest exists.</p>
       <p>Everything is held in this browser on this device, so it works at the dock with no signal. Nothing is uploaded.</p>
 
       <h2>What the authority sets, and what we set</h2>
-      <p>Passenger-manifest requirements in the Philippines come from the <b>Philippine Coast Guard</b> and the <b>Maritime Industry Authority (MARINA)</b>, and they differ by vessel and by route. We ship no table of capacities, no copy of any official form and no schedule of fees or fines. Three things we can point at a document for, and we name it: that the persons allowed aboard are limited to the authorised passenger carrying capacity <i>including the crew</i>; that the manifest indicates the name, age and gender of the passengers listed; and that it goes to the nearest Coast Guard unit, with the Master's Oath of Safe Departure, at least one hour before scheduled departure. All three are from <a href="https://elibrary.judiciary.gov.ph/thebookshelf/showdocs/10/40850">DOTC Department Order No. 2000-25</a> (18 April 2000), which is old enough that you should confirm it has not been amended for your route.</p>
+      <p>Passenger-manifest requirements in the Philippines come from the <b>Philippine Coast Guard</b> and the <b>Maritime Industry Authority (MARINA)</b>, and they differ by vessel and by route. We ship no table of capacities, no copy of any official form and no schedule of fees or fines. What we can point at a document for, and name:</p>
+      <ul>
+        <li><b>Every Philippine-registered passenger ship in domestic trade</b>, whatever its size: <a href="https://marina.gov.ph/wp-content/uploads/2018/07/mc180.pdf">MARINA Memorandum Circular No. 180</a> (2002) sets the manifest rules, and <a href="https://marina.gov.ph/wp-content/uploads/2026/04/MARINA-Advisory-No.2026-16.pdf">MARINA Advisory No. 2026-16</a> (25 March 2026) still enforces it: no ticket, no boarding; the manifest goes to the Coast Guard in the MC 180 form; an electronic manifest is accepted if it has the prescribed form and content; no departure without a complete and verified manifest. Crew are not passengers, and a child under one year is not counted but is named beside the accompanying adult.</li>
+        <li><b>Motorised wooden-hulled boats used for tourism or recreation</b>, bancas on island-hopping and diving trips included: <a href="https://marina.gov.ph/wp-content/uploads/2025/10/MC-No.-DS-2025-03.pdf">MARINA Memorandum Circular No. DS 2025-03</a> (published 20 September 2025, in force about 5 October 2025) requires a Voyage Manifest signed by the boat captain, naming the crew and the guests and giving the tourist area(s), handed to the Coast Guard before departure, or to another authorised agency where the Coast Guard is not present. Not submitting it is fined PHP 500 to 3,000 by tonnage. One WHRB Safety Certificate replaces the Certificate of Compliance and the Passenger Ship Safety Certificate; certificates valid at the changeover stay valid until they expire.</li>
+        <li><a href="https://elibrary.judiciary.gov.ph/thebookshelf/showdocs/10/40850">DOTC Department Order No. 2000-25</a> (18 April 2000): the manifest indicates the name, age and gender of the passengers, and goes to the nearest Coast Guard unit with the Master's Oath of Safe Departure at least one hour before scheduled departure. No repeal was found, but no recent confirmation of the one-hour limit either; ask your local Coast Guard station. Its wording counts crew inside the passenger capacity, which is not how MC 180 and DS 2025-03 count, so this tool no longer does; voyages saved before 29 December 2026 reopen with the reckoning they were saved under, marked.</li>
+      </ul>
+      <p>The printed sheet is this tool's own layout, not the MC 180 form: copy it onto the prescribed form if your boarding officer asks for that form.</p>
       <p>Everything else in the list below we could not source, so we do not assert it: we give a starting figure, label it indicative, and let you change it. In particular we do not know your vessel's authorised capacity, whether children count differently toward it, or how many life vests of which sizes your authority requires. Check <a href="https://marina.gov.ph/memorandum-circulars/">MARINA's memorandum circulars</a> and <a href="https://coastguard.gov.ph/">the Coast Guard</a> for what is in force, or ask the officer who inspects you.</p>
 
       <details class="assumptions">
         <summary>Assumptions &amp; constants</summary>
-        <p>Every figure this tool uses is declared once in <code>assets/manifest.js</code> and printed below. Three are sourced to Department Order 2000-25: crew count against the authorised capacity; name, age and sex are the named particulars; one hour is the lead time for handing the manifest in. The rest are our starting figures, and all of them are yours to override — the authorised capacity has no default at all, by design.</p>
+        <p>Every figure this tool uses is declared once in <code>assets/manifest.js</code> and printed below. Sourced ones name their document: crew are not counted as passengers (MC 180, MC DS 2025-03); crew are named (MC DS 2025-03); name, age and sex are the particulars Department Order 2000-25 names, and one hour is its lead time for handing the manifest in. The rest are our starting figures, and all of them are yours to override — the authorised capacity has no default at all, by design.</p>
         <div tabindex="0" class="tablewrap">
           <table class="breakdown">
             <thead><tr><th>Constant</th><th>Value</th><th>Status</th></tr></thead>

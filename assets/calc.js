@@ -20,7 +20,7 @@
   var LOG_MAX = 120;
 
   var VOYAGE_FIELDS = ["operator", "vessel", "vesselno", "master", "masterlic", "capacity",
-    "crew", "vests", "from", "to", "depart", "fare", "declared", "childage", "lead",
+    "total", "crewnames", "crew", "vests", "from", "to", "depart", "fare", "declared", "childage", "lead",
     "returnat", "returned", "arrivalnote"];
   var PAX_FIELDS = ["p-name", "p-age", "p-sex", "p-nat", "p-contact", "p-addr", "p-remarks"];
 
@@ -28,6 +28,7 @@
     passengers: [],
     childRule: M.CHILD_RULE_DEFAULT,
     required: M.REQUIRED_PARTICULARS_DEFAULT.slice(),
+    rules: M.RULES_CURRENT, /* a reopened voyage keeps the rules it was saved under */
     log: []
   };
   var lastReview = null;
@@ -81,7 +82,10 @@
       vesselNumber: val("vesselno"),
       master: val("master"),
       masterLicence: val("masterlic"),
+      rules: state.rules,
       authorisedCapacity: val("capacity"),
+      authorisedTotal: val("total"),
+      crewNames: val("crewnames"),
       crewCount: val("crew"),
       lifejackets: val("vests"),
       departurePoint: val("from"),
@@ -232,6 +236,19 @@
 
   /* ------------------------------ the result panel ------------------------------ */
 
+  function paintRules() {
+    var v1 = state.rules !== M.RULES_CURRENT;
+    var show = function (id, on) { var e = byId(id); if (e) { e.hidden = !on; } };
+    show("rules-v1", v1);
+    show("crew-count-field", v1);
+    show("crew-names-field", !v1);
+    show("total-field", !v1);
+    setText("capacity-hint", v1
+      ? "as saved: crew were counted against this figure"
+      : "required — the number of passengers the vessel's own certificate allows, crew not included. There is no default.");
+    setText("c-counted-label", v1 ? "Total counted against capacity (passengers + crew, as saved)" : "Counted against passenger capacity");
+  }
+
   function renderResult(review) {
     var c = review.counts;
     var blockers = review.departure.blockers.length;
@@ -272,6 +289,7 @@
     setText("c-remaining", c.capacity === null ? "—"
       : (c.over > 0 ? "over by " + num(c.over) : num(c.remaining)));
     setText("c-aboard", num(c.personsAboard));
+    setText("c-total", c.total === null || c.total === undefined ? "not entered" : num(c.total));
     setText("c-vests", review.lifejackets.checked
       ? num(review.lifejackets.have) + " / " + num(review.lifejackets.need)
       : "not recorded / " + num(review.lifejackets.need));
@@ -328,7 +346,7 @@
     var c = review.counts;
 
     var head = el("div", "sheet-head");
-    head.appendChild(el("h3", null, "PASSENGER MANIFEST AND VOYAGE RECORD"));
+    head.appendChild(el("h3", null, "VOYAGE MANIFEST: CREW, PASSENGERS AND VOYAGE RECORD"));
     head.appendChild(el("div", "sheet-sub",
       dash(v.operator) + " — one manifest for one voyage. Not a prescribed form: a record to hand over or copy onto the form you are given."));
     sheet.appendChild(head);
@@ -353,14 +371,18 @@
     sheetField(g1, "Operator", dash(v.operator));
     sheetField(g1, "Vessel", dash(v.vesselName));
     sheetField(g1, "Vessel no.", dash(v.vesselNumber));
-    sheetField(g1, "Authorised capacity", c.capacity === null ? "NOT SET" : num(c.capacity) + " persons, crew included");
+    var v1 = c.rules !== M.RULES_CURRENT;
+    sheetField(g1, "Authorised capacity", c.capacity === null ? "NOT SET"
+      : (v1 ? num(c.capacity) + " persons, crew included" : num(c.capacity) + " passengers"));
+    if (!v1) { sheetField(g1, "Authorised total", c.total === null ? "not stated" : num(c.total) + " persons, crew included"); }
     sheetField(g1, "Master", dash(v.master));
     sheetField(g1, "Licence no.", dash(v.masterLicence));
     sheetField(g1, "From", dash(v.departurePoint));
     sheetField(g1, "Departure", M.parseStamp(v.departureAt) === null ? "NOT SET" : M.formatStamp(M.parseStamp(v.departureAt)));
-    sheetField(g1, "To", dash(v.destination));
+    sheetField(g1, "To / tourist area(s)", dash(v.destination));
     sheetField(g1, "Manifest due", review.submitBy ? review.submitBy.text + " (" + review.submitBy.leadMinutes + " min before)" : "—");
-    sheetField(g1, "Crew aboard", num(c.crew));
+    sheetField(g1, "Crew aboard", v1 ? num(c.crew) + " (names not recorded: saved under the earlier rules)"
+      : num(c.crew) + (c.crew ? " — " + c.crewNames.join("; ") : " — NONE NAMED"));
     sheetField(g1, "Life vests", review.lifejackets.checked
       ? num(review.lifejackets.have) + " aboard for " + num(review.lifejackets.need) + " persons"
       : "not recorded");
@@ -368,6 +390,7 @@
 
     sheet.appendChild(el("h3", null, "Passengers — " + num(c.listed) + " listed"));
     var wrap = el("div", "tablewrap");
+    wrap.tabIndex = 0; /* a scrolling box must take keyboard focus */
     var table = el("table", "breakdown");
     var thead = el("thead");
     var htr = el("tr");
@@ -409,7 +432,7 @@
     sheetField(g2, "Head count", c.headCountSource === "declared"
       ? num(c.declaredTotal) + " written, " + num(c.listed) + " listed"
       : num(c.listed) + " — taken from the list");
-    sheetField(g2, "Counted vs capacity", num(c.countedAgainstCapacity) + " of " +
+    sheetField(g2, v1 ? "Counted vs capacity (crew included)" : "Passengers vs capacity", num(c.countedAgainstCapacity) + " of " +
       (c.capacity === null ? "NOT SET" : num(c.capacity)));
     sheetField(g2, "Persons aboard", num(c.personsAboard) + " including crew");
     sheetField(g2, "Places remaining", c.capacity === null ? "—"
@@ -421,7 +444,8 @@
     sheet.appendChild(rule);
 
     var cert = el("p", "sheet-note",
-      "I certify that the persons named above are all the persons on board this vessel for this voyage, that the head count is correct, and that the number aboard is within the authorised passenger capacity of the vessel including the crew.");
+      v1 ? "I certify that the persons named above are all the persons on board this vessel for this voyage, that the head count is correct, and that the number aboard is within the authorised passenger capacity of the vessel including the crew."
+        : "I certify that the crew and passengers named above are all the persons on board this vessel for this voyage, that the head count is correct, that the passengers are within the authorised passenger capacity, and that everyone aboard is within the authorised total of persons where the certificate states one.");
     sheet.appendChild(cert);
     var sig = el("div", "sigrow");
     sig.appendChild(el("div", "sig", "Master — signature over printed name"));
@@ -572,6 +596,8 @@
         setVal("operator", v.operator); setVal("vessel", v.vesselName); setVal("vesselno", v.vesselNumber);
         setVal("master", v.master); setVal("masterlic", v.masterLicence);
         setVal("capacity", v.authorisedCapacity); setVal("crew", v.crewCount); setVal("vests", v.lifejackets);
+        setVal("total", v.authorisedTotal); setVal("crewnames", v.crewNames);
+        state.rules = M.rulesOf(v);
         setVal("from", v.departurePoint); setVal("to", v.destination); setVal("depart", v.departureAt);
         setVal("fare", v.passageRate); setVal("declared", v.declaredTotal);
         setVal("returnat", v.returnAt); setVal("returned", v.personsReturned); setVal("arrivalnote", v.arrivalNote);
@@ -627,6 +653,9 @@
     setVal("master", v.master); setVal("masterlic", v.masterLicence);
     setVal("capacity", v.authorisedCapacity);
     if (M.clean(v.crewCount) !== "") { setVal("crew", v.crewCount); }
+    setVal("total", v.authorisedTotal); setVal("crewnames", v.crewNames);
+    /* a draft from before crew names may be a voyage already under way: it keeps its reckoning */
+    state.rules = M.rulesOf(v);
     setVal("vests", v.lifejackets);
     setVal("from", v.departurePoint); setVal("to", v.destination); setVal("depart", v.departureAt);
     setVal("fare", v.passageRate); setVal("declared", v.declaredTotal);
@@ -671,6 +700,7 @@
     renderIssues(review);
     renderSheet(review, v);
     paintChildRule();
+    paintRules();
     saveDraft();
   }
 
@@ -748,6 +778,7 @@
     state.passengers = [];
     state.childRule = M.CHILD_RULE_DEFAULT;
     state.required = M.REQUIRED_PARTICULARS_DEFAULT.slice();
+    state.rules = M.RULES_CURRENT;
     try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* storage off */ }
     var note = byId("import-note");
     if (note) { clear(note); }
@@ -842,7 +873,7 @@
     }
 
     var pairs = [["add", addPassenger], ["import", importRoster], ["print", doPrint], ["reset", resetAll],
-      ["save", saveVoyage]];
+      ["save", saveVoyage], ["rules-upgrade", function () { state.rules = M.RULES_CURRENT; recompute(); }]];
     for (var i = 0; i < pairs.length; i++) {
       var b = byId(pairs[i][0]);
       if (b) { b.addEventListener("click", pairs[i][1]); }

@@ -82,3 +82,5 @@ textarea:focus { outline: 2px solid var(--tool); outline-offset: 1px; border-col
   tr { page-break-inside: avoid; }
   .sheet-stamp { page-break-inside: avoid; }
 }
+
+[hidden] { display: none !important; }

@@ -127,8 +127,53 @@
   truthy("capacity refusal", "singular reads 'by 1 person'",
     messageFor(over1.issues, "OVER_CAPACITY").indexOf("by 1 person.") !== -1);
 
-  /* crew count against capacity is a sourced rule, not an option */
-  truthy("capacity", "crew count against capacity", M.CREW_COUNTS_AGAINST_CAPACITY === true);
+  /* The tables above have no rules field: they are voyages saved before the
+     current rules, which keep crew inside the passenger capacity. */
+  truthy("capacity", "current rules: crew are not passengers (MC 180, MC DS 2025-03)", M.CREW_COUNTS_AGAINST_CAPACITY === false);
+  truthy("capacity", "earlier saved voyages keep crew in capacity", M.CREW_COUNTS_AGAINST_CAPACITY_V1 === true);
+
+  /* ================================================================== *
+   * 2b. CURRENT RULES — passengers against passengers, all aboard
+   *     against the authorised total, crew by name
+   * ================================================================== */
+  check("current rules", "no rules field is version 1", M.rulesOf({}), 1);
+  check("current rules", "rules 2 is current", M.rulesOf({ rules: 2 }), 2);
+  check("current rules", "rules as text", M.rulesOf({ rules: "2" }), 2);
+  check("current rules", "crew list drops blank lines", M.crewList(" R. Dizon \n\n  J. Cruz\r\n"), ["R. Dizon", "J. Cruz"]);
+  var crew2 = "R. Dizon\nJ. Cruz";
+  var v2at = M.capacityCheck({ rules: 2, authorisedCapacity: 10, crewNames: crew2, passengers: paxList(10) });
+  check("current rules", "10 pax, 2 crew, capacity 10: at capacity", v2at.status, "AT_CAPACITY");
+  check("current rules", "crew counted from the names", v2at.crew, 2);
+  check("current rules", "only passengers counted against capacity", v2at.countedAgainstCapacity, 10);
+  check("current rules", "persons aboard includes crew", v2at.personsAboard, 12);
+  truthy("current rules", "no total entered warns", has(v2at.issues, "TOTAL_NOT_SET"));
+  var v1same = M.capacityCheck({ authorisedCapacity: 10, crewCount: 2, passengers: paxList(10) });
+  check("current rules", "the same boat saved under version 1 stays over by 2", [v1same.status, v1same.over], ["OVER_CAPACITY", 2]);
+  check("current rules", "version 1 ignores crew names and a total",
+    M.capacityCheck({ authorisedCapacity: 10, crewCount: 2, crewNames: "A\nB\nC", authorisedTotal: 5, passengers: paxList(3) }).crew, 2);
+  var v2over = M.capacityCheck({ rules: 2, authorisedCapacity: 10, authorisedTotal: 11, crewNames: crew2, passengers: paxList(10) });
+  check("current rules", "12 aboard against a total of 11 is refused", [v2over.ok, v2over.status, v2over.overTotal], [false, "OVER_TOTAL", 1]);
+  truthy("current rules", "the refusal names who to take off", messageFor(v2over.issues, "OVER_TOTAL").indexOf("Take 1 person off") !== -1);
+  var v2ok = M.capacityCheck({ rules: 2, authorisedCapacity: 10, authorisedTotal: 12, crewNames: crew2, passengers: paxList(10) });
+  check("current rules", "12 aboard against a total of 12 is fine", [v2ok.ok, has(v2ok.issues, "TOTAL_NOT_SET")], [true, false]);
+  var v2pax = M.capacityCheck({ rules: 2, authorisedCapacity: 10, authorisedTotal: 20, crewNames: crew2, passengers: paxList(11) });
+  check("current rules", "11 passengers against 10 is still refused", [v2pax.status, v2pax.over], ["OVER_CAPACITY", 1]);
+
+  /* crew names: required from MC DS 2025-03 (about 5 October 2025) */
+  function crewBlock(dep) {
+    return has(M.review(voyage({ rules: 2, crewNames: "", departureAt: dep }), paxList(3)).departure.blockers, "CREW_NOT_NAMED");
+  }
+  check("current rules", "no crew names, departing 2025-10-04 23:59: not refused", crewBlock("2025-10-04T23:59"), false);
+  check("current rules", "no crew names, departing 2025-10-05 00:00: refused", crewBlock("2025-10-05T00:00"), true);
+  check("current rules", "no crew names, no departure time: refused", crewBlock(""), true);
+  var named = M.review(voyage({ rules: 2, crewNames: crew2, authorisedTotal: 20 }), paxList(3));
+  check("current rules", "crew named: cleared, names carried", [named.cleared, named.counts.crewNames], [true, ["R. Dizon", "J. Cruz"]]);
+  var legacy = M.review(voyage({}), paxList(3));
+  check("current rules", "a saved version-1 voyage is marked, not refused for crew names",
+    [legacy.cleared, has(legacy.departure.warnings, "SAVED_UNDER_EARLIER_RULES"), has(legacy.departure.blockers, "CREW_NOT_NAMED"), legacy.counts.countedAgainstCapacity],
+    [true, true, false, 5]);
+  truthy("current rules", "WHRB Safety Certificate is a capacity source",
+    M.AUTHORITY.capacitySources[0].indexOf("WHRB Safety Certificate") === 0);
   truthy("capacity", "no crew warns", has(
     M.capacityCheck({ authorisedCapacity: 10, crewCount: 0, passengers: paxList(2) }).issues, "NO_CREW"));
   check("capacity", "crew blank counts as zero",
@@ -687,5 +732,14 @@
       ? "PASS  " + total + " assertions in " + groups.length + " groups"
       : "FAIL  " + failed + " of " + total + " assertions");
     if (typeof process !== "undefined" && failed) { process.exitCode = 1; }
+    /* one node:test test per group, so `node --test` reports each group */
+    if (typeof require === "function") {
+      var nodeTest = require("node:test");
+      groups.forEach(function (g) {
+        nodeTest(g.name, function () {
+          if (g.failed) { throw new Error(g.firstFail.name + ": got " + g.firstFail.got + ", want " + g.firstFail.want); }
+        });
+      });
+    }
   }
 })();
