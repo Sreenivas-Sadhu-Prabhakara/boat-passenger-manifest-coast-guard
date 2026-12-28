@@ -480,12 +480,14 @@
       };
     }
 
+    /* places left are bounded by the total of persons too, where it is set */
+    var remaining = total === null ? cap - counted : Math.min(cap - counted, total - aboard);
     return {
-      ok: true, status: counted === cap ? "AT_CAPACITY" : "WITHIN_CAPACITY",
+      ok: true, status: remaining === 0 ? "AT_CAPACITY" : "WITHIN_CAPACITY",
       capacity: cap, total: total, rules: rules,
       crew: crew, crewNames: crewNames, crewCounted: crewIn, counts: counts,
       countedAgainstCapacity: counted, personsAboard: aboard,
-      over: 0, remaining: cap - counted, issues: issues
+      over: 0, remaining: remaining, issues: issues
     };
   }
 
@@ -806,7 +808,10 @@
     for (var i = 0; i < list.length; i++) { target.push(list[i]); }
   }
 
-  function review(voyage, passengers, settings) {
+  /* nowMin: the present moment on parseStamp's scale (local wall-clock
+     minutes). Optional; without it a voyage saved under the earlier reckoning
+     is only marked. */
+  function review(voyage, passengers, settings, nowMin) {
     var v = voyage || {};
     var list = passengers || [];
     var s = withDefaults(settings);
@@ -850,7 +855,12 @@
       depIssues.push(warn("NO_DESTINATION", "Destination or tourist area(s) blank. A search starts from where you said you were going."));
     }
     var depAt = parseStamp(v.departureAt);
-    if (cap.rules === 1) {
+    if (cap.rules === 1 && isNum(nowMin) && (depAt === null || depAt > nowMin)) {
+      /* a record keeps its reckoning; a trip that has not left yet is a new
+         manifest, and the earlier reckoning was never the rule for it */
+      depIssues.push(block("EARLIER_RULES_NOT_DEPARTED",
+        "This voyage was saved under the tool's earlier reckoning (crew as a number, counted against the passenger capacity) and has not departed yet. Tap \"Re-check under the current rules\", name the crew, and check the passengers again before you hand in the manifest."));
+    } else if (cap.rules === 1) {
       depIssues.push(warn("SAVED_UNDER_EARLIER_RULES",
         "Saved under this tool's earlier reckoning: crew counted against the passenger capacity, crew named only as a number. Kept as saved. Re-check under the current rules to name the crew and count passengers on their own."));
     } else if (cap.crew < 1 && (depAt === null || depAt >= parseStamp(CREW_NAMES_FROM))) {

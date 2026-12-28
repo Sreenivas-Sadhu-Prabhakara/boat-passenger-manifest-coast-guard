@@ -694,7 +694,9 @@
 
   function recompute() {
     var v = readVoyage();
-    var review = M.review(v, state.passengers, readSettings());
+    var now = new Date();
+    var review = M.review(v, state.passengers, readSettings(),
+      Math.round((now.getTime() - now.getTimezoneOffset() * 60000) / 60000)); /* local wall clock, parseStamp's scale */
     lastReview = review;
     renderResult(review);
     renderIssues(review);

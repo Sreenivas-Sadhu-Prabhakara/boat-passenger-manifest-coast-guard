@@ -156,6 +156,11 @@
   truthy("current rules", "the refusal names who to take off", messageFor(v2over.issues, "OVER_TOTAL").indexOf("Take 1 person off") !== -1);
   var v2ok = M.capacityCheck({ rules: 2, authorisedCapacity: 10, authorisedTotal: 12, crewNames: crew2, passengers: paxList(10) });
   check("current rules", "12 aboard against a total of 12 is fine", [v2ok.ok, has(v2ok.issues, "TOTAL_NOT_SET")], [true, false]);
+  check("current rules", "a full total leaves no places, though 10 of 10 passengers is not yet reached",
+    (function (r) { return [r.status, r.remaining]; })(M.capacityCheck({ rules: 2, authorisedCapacity: 12, authorisedTotal: 12, crewNames: crew2, passengers: paxList(10) })),
+    ["AT_CAPACITY", 0]);
+  check("current rules", "a looser total leaves the passenger places",
+    M.capacityCheck({ rules: 2, authorisedCapacity: 12, authorisedTotal: 20, crewNames: crew2, passengers: paxList(10) }).remaining, 2);
   var v2pax = M.capacityCheck({ rules: 2, authorisedCapacity: 10, authorisedTotal: 20, crewNames: crew2, passengers: paxList(11) });
   check("current rules", "11 passengers against 10 is still refused", [v2pax.status, v2pax.over], ["OVER_CAPACITY", 1]);
 
@@ -172,6 +177,16 @@
   check("current rules", "a saved version-1 voyage is marked, not refused for crew names",
     [legacy.cleared, has(legacy.departure.warnings, "SAVED_UNDER_EARLIER_RULES"), has(legacy.departure.blockers, "CREW_NOT_NAMED"), legacy.counts.countedAgainstCapacity],
     [true, true, false, 5]);
+  /* a version-1 voyage that has not left yet may not be handed in under the earlier reckoning */
+  var at = M.parseStamp("2026-11-24T07:30");
+  function legacyAt(now, dep) {
+    var r = M.review(voyage({ departureAt: dep === undefined ? "2026-11-24T07:30" : dep }), paxList(3), undefined, now);
+    return [r.cleared, has(r.departure.blockers, "EARLIER_RULES_NOT_DEPARTED"), has(r.departure.warnings, "SAVED_UNDER_EARLIER_RULES"), r.counts.countedAgainstCapacity];
+  }
+  check("current rules", "version 1, departed a minute ago: kept and marked", legacyAt(at + 1), [true, false, true, 5]);
+  check("current rules", "version 1, departing this minute: kept and marked", legacyAt(at), [true, false, true, 5]);
+  check("current rules", "version 1, departing in a minute: refused until re-checked", legacyAt(at - 1), [false, true, false, 5]);
+  check("current rules", "version 1, no departure time: refused until re-checked", legacyAt(at, ""), [false, true, false, 5]);
   truthy("current rules", "WHRB Safety Certificate is a capacity source",
     M.AUTHORITY.capacitySources[0].indexOf("WHRB Safety Certificate") === 0);
   truthy("capacity", "no crew warns", has(
